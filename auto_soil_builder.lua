@@ -5457,20 +5457,16 @@ if sendNotification then
     pcall(sendNotification, "Boren Auto Soil Builder Siap! Ketik /sb di chat game.")
 end
 
--- Otomatis terapkan cheat dan buka dialog saat pertama kali di-run via coroutine
-local function openInitialSoilDialog()
+-- Mode Native GL: Menu utama menempel resmi di kategori "Boren Soil" GrowLauncher.
+-- Terapkan cheat saat startup tanpa membuka popup dialog otomatis.
+local function initSoilNativeCheats()
     safeSleep(200)
     pcall(applyCheatToggles)
-    local openFn = _G.showSoilMainDialog or (DLG and DLG.showSoilMainDialog)
-    if openFn then pcall(openFn) end
 end
-
 if runCoroutine then
-    pcall(runCoroutine, openInitialSoilDialog)
+    pcall(runCoroutine, initSoilNativeCheats)
 elseif runThread then
-    pcall(runThread, openInitialSoilDialog)
+    pcall(runThread, initSoilNativeCheats)
 else
     pcall(applyCheatToggles)
-    local openFn = _G.showSoilMainDialog or (DLG and DLG.showSoilMainDialog)
-    if openFn then pcall(openFn) end
 end
