@@ -2907,7 +2907,8 @@ local function registerNativeSoilUI()
     uiWorld:addLabelApp("Boren Soil Builder", "Storefront")
     uiWorld:addToggleButton("Start / Stop", false, "sb_run_power")
     uiWorld:addToggle("Pause Bot", false, "sb_pause_toggle", false)
-    uiWorld:addDisplayList("Bot Status", "Default", "sb_power_status_list")
+    uiWorld:addDisplayList("Bot Status", "[]", "sb_power_status_list")
+    uiWorld:addDisplayList("World Queue", "[]", "sb_world_display_list")
     uiWorld:addDivider()
 
     if uiWorld.addDialog then
@@ -2966,7 +2967,6 @@ local function registerNativeSoilUI()
     end
 
     uiWorld:addDivider()
-    uiWorld:addDisplayList("World Queue", "Default", "sb_world_display_list")
 
     -- Tab 2: Lock & Door (Clean UI via Popups)
     local uiLock = createNativeUI("2. Lock & Door", "Lock")
@@ -3180,12 +3180,15 @@ end
 local function buildWorldDisplayRows()
     local rows = {}
     for i, w in ipairs(CFG.farm_world_list) do
-        local d = (w.door and w.door ~= "") and ("Door: " .. w.door) or "White Door"
+        local dVal = (w.door and w.door ~= "") and w.door or "-"
         local st = (w.done or w.status == "DONE") and "DONE" or ((STATE.running and STATE.active_world == w.name) and "PROSES" or (w.status or "ANTRI"))
-        table.insert(rows, { string.format("%d. %s [%s]", i, w.name, st), d })
+        table.insert(rows, {
+            string.format("%d. %s:%s:%s", i, w.name, dVal, st),
+            string.format("World: %s | Door: %s | Status: %s", w.name, (dVal ~= "-" and dVal or "White Door"), st),
+        })
     end
     if #rows == 0 then
-        table.insert(rows, { "Antrean World Put masih kosong", "Ketik Nama World lalu klik + Tambah" })
+        table.insert(rows, { "World Queue kosong", "Buka 'World Setup' lalu klik + Add World" })
     end
     return rows
 end
@@ -3432,14 +3435,21 @@ local function handleUIValue(vtype, name, value)
         local targetW = (STATE.buf_world_name ~= "" and STATE.buf_world_name) or CFG.manual_world_text
         local targetD = (STATE.buf_world_door ~= "" and STATE.buf_world_door) or CFG.manual_door_text
         local count = addManualWorldsFromString(targetW, targetD, false)
-        persistConfig()
-        updateWorldDisplayList()
         if count > 0 then
             STATE.buf_world_name = ""
+            STATE.buf_world_door = ""
             CFG.manual_world_text = ""
-            if editValue then pcall(editValue, "sb_manual_world_input", "") end
+            CFG.manual_door_text = ""
+            persistConfig()
+            updateWorldDisplayList()
+            if editValue then
+                pcall(editValue, "sb_manual_world_input", "")
+                pcall(editValue, "sb_manual_door_input", "")
+            end
             if sendNotification then pcall(sendNotification, string.format("%d World ditambahkan! (Total: %d)", count, #CFG.farm_world_list)) end
         else
+            persistConfig()
+            updateWorldDisplayList()
             if sendNotification then pcall(sendNotification, "Isi Nama World dulu di atas!") end
         end
     elseif name == "sb_chk_cur_world_action" then
@@ -3465,8 +3475,11 @@ local function handleUIValue(vtype, name, value)
         if curW ~= "" and curW ~= "EXIT" then
             local dIn = readGLString("sb_manual_door_input", STATE.buf_world_door)
             local count = addManualWorldsFromString(curW, dIn, false)
+            STATE.buf_world_door = ""
+            CFG.manual_door_text = ""
             persistConfig()
             updateWorldDisplayList()
+            if editValue then pcall(editValue, "sb_manual_door_input", "") end
             if sendNotification then pcall(sendNotification, string.format("World aktif ditambahkan: %s (Total: %d)", curW, #CFG.farm_world_list)) end
         else
             if sendNotification then pcall(sendNotification, "Anda belum masuk ke dalam world!") end
@@ -3620,7 +3633,11 @@ local function handleUIValue(vtype, name, value)
         end
         if added > 0 then
             STATE.buf_tool_name = ""
-            if editValue then pcall(editValue, "sb_input_add_tool", "") end
+            STATE.buf_tool_door = ""
+            if editValue then
+                pcall(editValue, "sb_input_add_tool", "")
+                pcall(editValue, "sb_input_add_tool_door", "")
+            end
             persistConfig()
             updateToolDisplayList()
             if sendNotification then pcall(sendNotification, string.format("%d Gudang Alat ditambahkan! (Total: %d)", added, #CFG.storage_tool_list)) end
@@ -3702,7 +3719,11 @@ local function handleUIValue(vtype, name, value)
         end
         if added > 0 then
             STATE.buf_block_name = ""
-            if editValue then pcall(editValue, "sb_input_add_block", "") end
+            STATE.buf_block_door = ""
+            if editValue then
+                pcall(editValue, "sb_input_add_block", "")
+                pcall(editValue, "sb_input_add_block_door", "")
+            end
             persistConfig()
             updateBlockDisplayList()
             if sendNotification then pcall(sendNotification, string.format("%d Gudang Block ditambahkan! (Total: %d)", added, #CFG.storage_block_list)) end
@@ -3909,8 +3930,9 @@ end
 -- Mode Native GL: Menu utama menempel resmi di kategori "Boren Soil" GrowLauncher.
 -- Terapkan cheat saat startup tanpa membuka popup dialog otomatis.
 local function initSoilNativeCheats()
-    safeSleep(200)
+    safeSleep(350)
     pcall(applyCheatToggles)
+    pcall(refreshNativeDisplayLists)
 end
 if runCoroutine then
     pcall(runCoroutine, initSoilNativeCheats)
