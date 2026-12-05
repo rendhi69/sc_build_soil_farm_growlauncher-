@@ -2949,8 +2949,8 @@ local function registerNativeSoilUI()
     uiWorld:addLabelApp("Boren Soil Builder", "Storefront")
     uiWorld:addToggleButton("Start / Stop", false, "sb_run_power")
     uiWorld:addToggle("Pause Bot", false, "sb_pause_toggle", false)
-    uiWorld:addDisplayList("Bot Status", "Default", "sb_power_status_list")
-    uiWorld:addDisplayList("World Queue", "Default", "sb_world_display_list")
+    uiWorld:addDisplayList("Bot Status", "[]", "sb_power_status_list")
+    uiWorld:addDisplayList("World Queue", "[]", "sb_world_display_list")
     uiWorld:addDivider()
 
     if uiWorld.addDialog then
@@ -2996,6 +2996,7 @@ local function registerNativeSoilUI()
     end
 
     uiWorld:addDivider()
+    uiWorld:addButton("World List", "sb_btn_view_worlds")
 
     -- Tab 2: Lock & Door (Clean UI via Popups)
     local uiLock = createNativeUI("2. Lock & Door", "Lock")
@@ -3101,8 +3102,10 @@ local function registerNativeSoilUI()
     end
 
     uiStorage:addDivider()
-    uiStorage:addDisplayList("Tool Storage List", "Default", "sb_tool_display_list")
-    uiStorage:addDisplayList("Block Storage List", "Default", "sb_block_display_list")
+    uiStorage:addButton("Tool List", "sb_btn_manage_tools")
+    uiStorage:addButton("Block List", "sb_btn_manage_blocks")
+    uiStorage:addDisplayList("Tool Storage List", "[]", "sb_tool_display_list")
+    uiStorage:addDisplayList("Block Storage List", "[]", "sb_block_display_list")
 
     -- Tab 4: Settings (Clean UI via Popups)
     local uiSetting = createNativeUI("4. Settings", "Build")
@@ -3142,10 +3145,10 @@ local function registerNativeSoilUI()
     local uiBackpack = createNativeUI("5. Logs & Bag", "Terminal")
     uiBackpack:addLabelApp("Logs & Backpack", "Terminal")
     uiBackpack:addButton("Clear Console", "sb_btn_clear_console")
-    uiBackpack:addDisplayList("Bot Logs", "Default", "sb_console_list")
+    uiBackpack:addDisplayList("Bot Logs", "[]", "sb_console_list")
     uiBackpack:addDivider()
     uiBackpack:addButton("Refresh Bag", "sb_btn_refresh_bag")
-    uiBackpack:addDisplayList("Backpack Items", "Default", "sb_bag_display_list")
+    uiBackpack:addDisplayList("Backpack Items", "[]", "sb_bag_display_list")
 
     -- Registrasi Kategori Tunggal & 5 Sub-Menu Resmi ke GrowLauncher
     local ok1, jsonWorld = pcall(function() return uiWorld:generateJSON() end)
@@ -3513,7 +3516,18 @@ local function handleUIValue(vtype, name, value)
         end
     elseif name == "sb_btn_view_worlds" then
         updateWorldDisplayList()
-        if sendNotification then pcall(sendNotification, "Lihat daftar world di World Queue.") end
+        local lines = {}
+        for i, w in ipairs(CFG.farm_world_list) do
+            local dVal = (w.door and w.door ~= "") and w.door or "-"
+            local st = (w.done or w.status == "DONE") and "DONE" or ((STATE.running and STATE.active_world == w.name) and "PROSES" or (w.status or "ANTRI"))
+            table.insert(lines, string.format("%d. %s:%s:%s", i, w.name, dVal, st))
+        end
+        local msg = (#lines > 0) and table.concat(lines, "\n") or "World List masih kosong.\nBuka 'World Setup' untuk menambah world."
+        if sendDialog then
+            pcall(sendDialog, { title = string.format("World List (%d)", #CFG.farm_world_list), alias = "sb_gl_world_list", message = msg, confirm = "Tutup" })
+        elseif sendNotification then
+            pcall(sendNotification, string.format("Total World: %d", #CFG.farm_world_list))
+        end
     elseif name == "sb_btn_clear_worlds" then
         CFG.farm_world_list = {}
         CFG.manual_world_text = ""
@@ -3712,7 +3726,17 @@ local function handleUIValue(vtype, name, value)
         end
     elseif name == "sb_btn_manage_tools" then
         updateToolDisplayList()
-        if sendNotification then pcall(sendNotification, "Lihat daftar tool di Tool Storage List.") end
+        local lines = {}
+        for i, s in ipairs(CFG.storage_tool_list) do
+            local dVal = (s.door and s.door ~= "") and s.door or "-"
+            table.insert(lines, string.format("%d. %s:%s", i, s.name, dVal))
+        end
+        local msg = (#lines > 0) and table.concat(lines, "\n") or "Tool Storage masih kosong."
+        if sendDialog then
+            pcall(sendDialog, { title = string.format("Tool Storage (%d)", #CFG.storage_tool_list), alias = "sb_gl_tool_list", message = msg, confirm = "Tutup" })
+        elseif sendNotification then
+            pcall(sendNotification, "Lihat daftar tool di Tool Storage List.")
+        end
     elseif name == "sb_btn_clear_tool_direct" then
         CFG.storage_tool_list = {}
         persistConfig()
@@ -3778,7 +3802,17 @@ local function handleUIValue(vtype, name, value)
         end
     elseif name == "sb_btn_manage_blocks" then
         updateBlockDisplayList()
-        if sendNotification then pcall(sendNotification, "Lihat daftar block di Block Storage List.") end
+        local lines = {}
+        for i, s in ipairs(CFG.storage_block_list) do
+            local dVal = (s.door and s.door ~= "") and s.door or "-"
+            table.insert(lines, string.format("%d. %s:%s", i, s.name, dVal))
+        end
+        local msg = (#lines > 0) and table.concat(lines, "\n") or "Block Storage masih kosong."
+        if sendDialog then
+            pcall(sendDialog, { title = string.format("Block Storage (%d)", #CFG.storage_block_list), alias = "sb_gl_block_list", message = msg, confirm = "Tutup" })
+        elseif sendNotification then
+            pcall(sendNotification, "Lihat daftar block di Block Storage List.")
+        end
     elseif name == "sb_btn_clear_block_direct" then
         CFG.storage_block_list = {}
         persistConfig()
