@@ -3053,11 +3053,28 @@ local function registerNativeSoilUI()
                 uiWorld:addChildInputString(dlgAddWorld.menu, "Door ID", CFG.manual_door_text, "Door ID", "Optional", "DoorFront", "sb_manual_door_input")
             end
             if uiWorld.addChildToggle then
-                uiWorld:addChildToggle(dlgAddWorld.menu, "Use Current World", false, "sb_chk_cur_world_action")
                 uiWorld:addChildToggle(dlgAddWorld.menu, "Clear World Queue", false, "sb_chk_clear_worlds_action")
             end
             if uiWorld.addChildButton then
+                uiWorld:addChildButton(dlgAddWorld.menu, "Use Current World", "sb_btn_fill_cur_world")
                 uiWorld:addChildButton(dlgAddWorld.menu, "+ Add World", "sb_btn_add_world")
+            end
+        end
+
+        local dlgEditWorld = uiWorld:addDialog("Edit / Delete World", "Ubah atau hapus world berdasarkan nomor urut", {})
+        if dlgEditWorld and dlgEditWorld.menu then
+            if uiWorld.addChildInputInt then
+                uiWorld:addChildInputInt(dlgEditWorld.menu, "World No (#)", "1", "No", "1", "FormatListNumbered", "sb_edit_world_idx")
+            end
+            if uiWorld.addChildInputString then
+                uiWorld:addChildInputString(dlgEditWorld.menu, "New World", "", "World", "Kosongkan jika tetap", "Public", "sb_edit_world_name")
+                uiWorld:addChildInputString(dlgEditWorld.menu, "New Door ID", "", "Door ID", "'-' = White Door", "DoorFront", "sb_edit_world_door")
+            end
+            if uiWorld.addChildToggle then
+                uiWorld:addChildToggle(dlgEditWorld.menu, "Delete World (ON = Hapus)", false, "sb_edit_world_delete")
+            end
+            if uiWorld.addChildButton then
+                uiWorld:addChildButton(dlgEditWorld.menu, "Apply Edit / Delete", "sb_btn_edit_world_apply")
             end
         end
 
@@ -3573,6 +3590,63 @@ local function handleUIValue(vtype, name, value)
             updateWorldDisplayList()
             if sendNotification then pcall(sendNotification, "Isi Nama World dulu di atas!") end
         end
+    elseif name == "sb_btn_fill_cur_world" then
+        local curW = getWorldNameSafe()
+        if curW ~= "" and curW ~= "EXIT" then
+            STATE.buf_world_name = curW:upper()
+            CFG.manual_world_text = STATE.buf_world_name
+            if editValue then pcall(editValue, "sb_manual_world_input", STATE.buf_world_name) end
+            if sendNotification then pcall(sendNotification, "World aktif diisi ke form: " .. STATE.buf_world_name .. " (klik + Add World untuk simpan)") end
+        else
+            if sendNotification then pcall(sendNotification, "Anda belum masuk ke dalam world!") end
+        end
+    elseif name == "sb_edit_world_idx" then
+        STATE.buf_edit_idx = math.max(1, math.floor(tonumber(value) or 1))
+    elseif name == "sb_edit_world_name" then
+        STATE.buf_edit_name = cleanStrVal(value):upper()
+    elseif name == "sb_edit_world_door" then
+        STATE.buf_edit_door = cleanStrVal(value)
+    elseif name == "sb_edit_world_delete" then
+        STATE.buf_edit_delete = toBoolVal(value)
+    elseif name == "sb_btn_edit_world_apply" then
+        local idx = tonumber(readGLString("sb_edit_world_idx", tostring(STATE.buf_edit_idx or 1))) or (STATE.buf_edit_idx or 1)
+        idx = math.floor(idx)
+        local entry = CFG.farm_world_list[idx]
+        if not entry then
+            if sendNotification then pcall(sendNotification, string.format("Nomor world #%d tidak ditemukan!", idx)) end
+        elseif STATE.buf_edit_delete then
+            local removedName = entry.name
+            table.remove(CFG.farm_world_list, idx)
+            STATE.buf_edit_delete = false
+            STATE.buf_edit_name = ""
+            STATE.buf_edit_door = ""
+            persistConfig()
+            updateWorldDisplayList()
+            if editValue then
+                pcall(editValue, "sb_edit_world_delete", false)
+                pcall(editValue, "sb_edit_world_name", "")
+                pcall(editValue, "sb_edit_world_door", "")
+            end
+            if sendNotification then pcall(sendNotification, string.format("World #%d (%s) dihapus!", idx, removedName)) end
+        else
+            local newW = readGLString("sb_edit_world_name", STATE.buf_edit_name or ""):upper()
+            local newD = readGLString("sb_edit_world_door", STATE.buf_edit_door or "")
+            if newW ~= "" and newW ~= "EXIT" then entry.name = newW end
+            if newD == "-" then
+                entry.door = ""
+            elseif newD ~= "" then
+                entry.door = newD
+            end
+            STATE.buf_edit_name = ""
+            STATE.buf_edit_door = ""
+            persistConfig()
+            updateWorldDisplayList()
+            if editValue then
+                pcall(editValue, "sb_edit_world_name", "")
+                pcall(editValue, "sb_edit_world_door", "")
+            end
+            if sendNotification then pcall(sendNotification, string.format("World #%d diupdate -> %s", idx, entry.name)) end
+        end
     elseif name == "sb_chk_cur_world_action" then
         if toBoolVal(value) then
             handleUIValue(0, "sb_btn_add_cur_world", true)
@@ -3611,7 +3685,7 @@ local function handleUIValue(vtype, name, value)
         for i, w in ipairs(CFG.farm_world_list) do
             local dVal = (w.door and w.door ~= "") and w.door or "-"
             local st = (w.done or w.status == "DONE") and "DONE" or ((STATE.running and STATE.active_world == w.name) and "PROSES" or (w.status or "ANTRI"))
-            table.insert(lines, string.format("%d. %s:%s:%s", i, w.name, dVal, st))
+            table.insert(lines, string.format("[%d] %s  |  Door: %s  |  [%s]", i, w.name, dVal, st))
         end
         local msg = (#lines > 0) and table.concat(lines, "\n") or "World List masih kosong.\nBuka 'World Setup' untuk menambah world."
         if sendDialog then
@@ -4002,7 +4076,8 @@ refreshNativeDisplayLists()
 local ALL_UI_ALIASES = {
     "sb_run_power", "sb_btn_start", "sb_btn_stop", "sb_pause_toggle",
     "sb_manual_world_input", "sb_manual_door_input",
-    "sb_btn_add_world", "sb_btn_add_cur_world", "sb_btn_view_worlds", "sb_btn_clear_worlds",
+    "sb_btn_add_world", "sb_btn_add_cur_world", "sb_btn_fill_cur_world", "sb_btn_view_worlds", "sb_btn_clear_worlds",
+    "sb_edit_world_idx", "sb_edit_world_name", "sb_edit_world_door", "sb_edit_world_delete", "sb_btn_edit_world_apply",
     "sb_chk_cur_world_action", "sb_chk_clear_worlds_action", "sb_chk_file_load_mode", "sb_btn_file_exec",
     "sb_world_file", "sb_world_file_input", "sb_btn_save_worlds", "sb_btn_load_worlds",
     "sb_chk_auto_blast", "sb_in_blast_id", "sb_world_random", "sb_random_target", "sb_random_len", "sb_random_num",
