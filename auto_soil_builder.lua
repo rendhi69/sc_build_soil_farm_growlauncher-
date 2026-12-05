@@ -2946,9 +2946,10 @@ local function registerNativeSoilUI()
 
     -- Tab 1: Worlds (Clean UI + Status Box + Popup Forms)
     local uiWorld = createNativeUI("1. Worlds", "PlayArrow")
-    uiWorld:addLabelApp("Boren Soil Builder", "Storefront")
+    uiWorld:addLabelApp("Boren Soil Builder v2.8", "Storefront")
     uiWorld:addToggleButton("Start / Stop", false, "sb_run_power")
     uiWorld:addToggle("Pause Bot", false, "sb_pause_toggle", false)
+    uiWorld:addButton("World List", "sb_btn_view_worlds")
     uiWorld:addDisplayList("Bot Status", "[]", "sb_power_status_list")
     uiWorld:addDisplayList("World Queue", "[]", "sb_world_display_list")
     uiWorld:addDivider()
@@ -2996,7 +2997,6 @@ local function registerNativeSoilUI()
     end
 
     uiWorld:addDivider()
-    uiWorld:addButton("World List", "sb_btn_view_worlds")
 
     -- Tab 2: Lock & Door (Clean UI via Popups)
     local uiLock = createNativeUI("2. Lock & Door", "Lock")
