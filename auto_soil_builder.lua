@@ -3032,12 +3032,13 @@ local function createNativeUI(subName, iconName)
     return ui
 end
 
-local function registerNativeSoilUI()
-    if not addCategory or not addIntoModule then return end
+local rebuildWorldTabUI
+local rebuildStorageTabUI
 
+local function buildWorldTabObj()
     -- Tab 1: Worlds (Clean UI + Status Box + Popup Forms)
     local uiWorld = createNativeUI("1. Worlds", "PlayArrow")
-    uiWorld:addLabelApp("Boren Soil Builder v2.8", "Storefront")
+    uiWorld:addLabelApp("Boren Soil Builder v2.9", "Storefront")
     uiWorld:addToggleButton("Start / Stop", false, "sb_run_power")
     uiWorld:addToggle("Pause Bot", false, "sb_pause_toggle", false)
 
@@ -3117,7 +3118,10 @@ local function registerNativeSoilUI()
     end
 
     uiWorld:addDivider()
+    return uiWorld
+end
 
+local function buildLockTabObj()
     -- Tab 2: Lock & Door (Clean UI via Popups)
     local uiLock = createNativeUI("2. Lock & Door", "Lock")
     uiLock:addLabelApp("Lock & Door Setup", "Lock")
@@ -3169,6 +3173,10 @@ local function registerNativeSoilUI()
         end
     end
 
+    return uiLock
+end
+
+local function buildStorageTabObj()
     -- Tab 3: Storage & Materials (Clean UI + List Boxes + Popups)
     local uiStorage = createNativeUI("3. Storage", "Inventory")
     uiStorage:addLabelApp("Storage & Materials", "Inventory")
@@ -3274,6 +3282,15 @@ local function registerNativeSoilUI()
     uiStorage:addDivider()
     uiStorage:addDisplayList("Tool Storage List", "[]", "sb_tool_display_list")
     uiStorage:addDisplayList("Block Storage List", "[]", "sb_block_display_list")
+    return uiStorage
+end
+
+local function registerNativeSoilUI()
+    if not addCategory or not addIntoModule then return end
+
+    local uiWorld = buildWorldTabObj()
+    local uiLock = buildLockTabObj()
+    local uiStorage = buildStorageTabObj()
 
     -- Tab 4: Settings (Clean UI via Popups)
     local uiSetting = createNativeUI("4. Settings", "Build")
@@ -3331,6 +3348,50 @@ local function registerNativeSoilUI()
     if ok3 and jsonStorage then pcall(addIntoModule, jsonStorage, "Boren Soil") end
     if ok4 and jsonSetting then pcall(addIntoModule, jsonSetting, "Boren Soil") end
     if ok5 and jsonBackpack then pcall(addIntoModule, jsonBackpack, "Boren Soil") end
+end
+
+local function registerSingleAlias(aliasName)
+    if not setOnValue or not aliasName then return end
+    pcall(setOnValue, aliasName, function(a1, a2, a3)
+        if a2 == aliasName then
+            OnValue(a1, a2, a3)
+        elseif a1 == aliasName then
+            OnValue(0, a1, a2)
+        else
+            OnValue(0, aliasName, a1)
+        end
+    end)
+end
+
+rebuildWorldTabUI = function()
+    if not addIntoModule then return end
+    local uiWorld = buildWorldTabObj()
+    local ok, j = pcall(function() return uiWorld:generateJSON() end)
+    if ok and j then
+        pcall(addIntoModule, j, "Boren Soil")
+    end
+    for i = 1, #CFG.farm_world_list do
+        registerSingleAlias("sb_wl_pick_" .. tostring(i))
+    end
+    if applyHook then pcall(applyHook) end
+    if refreshNativeDisplayLists then pcall(refreshNativeDisplayLists) end
+end
+
+rebuildStorageTabUI = function()
+    if not addIntoModule then return end
+    local uiStorage = buildStorageTabObj()
+    local ok, j = pcall(function() return uiStorage:generateJSON() end)
+    if ok and j then
+        pcall(addIntoModule, j, "Boren Soil")
+    end
+    for i = 1, #CFG.storage_tool_list do
+        registerSingleAlias("sb_tl_pick_" .. tostring(i))
+    end
+    for i = 1, #CFG.storage_block_list do
+        registerSingleAlias("sb_bl_pick_" .. tostring(i))
+    end
+    if applyHook then pcall(applyHook) end
+    if refreshNativeDisplayLists then pcall(refreshNativeDisplayLists) end
 end
 
 -- ============================================================================
@@ -3645,6 +3706,7 @@ local function handleUIValue(vtype, name, value)
                 pcall(editValue, "sb_manual_door_input", "")
             end
             if sendNotification then pcall(sendNotification, string.format("%d World ditambahkan! (Total: %d)", count, #CFG.farm_world_list)) end
+            if rebuildWorldTabUI then pcall(rebuildWorldTabUI) end
         else
             persistConfig()
             updateWorldDisplayList()
@@ -3701,6 +3763,7 @@ local function handleUIValue(vtype, name, value)
                 pcall(editValue, "sb_edit_world_door", "")
             end
             if sendNotification then pcall(sendNotification, string.format("World %s dihapus! (Total: %d)", removedName, #CFG.farm_world_list)) end
+            if rebuildWorldTabUI then pcall(rebuildWorldTabUI) end
         else
             local newW = readGLString("sb_edit_world_name", STATE.buf_edit_name or ""):upper()
             local newD = readGLString("sb_edit_world_door", STATE.buf_edit_door or "")
@@ -3715,6 +3778,7 @@ local function handleUIValue(vtype, name, value)
             persistConfig()
             updateWorldDisplayList()
             if sendNotification then pcall(sendNotification, string.format("World diupdate -> %s:%s", entry.name, (entry.door ~= "" and entry.door or "-"))) end
+            if rebuildWorldTabUI then pcall(rebuildWorldTabUI) end
         end
     elseif name == "sb_chk_cur_world_action" then
         if toBoolVal(value) then
@@ -3768,6 +3832,7 @@ local function handleUIValue(vtype, name, value)
         STATE.buf_world_name = ""
         persistConfig()
         updateWorldDisplayList()
+        if rebuildWorldTabUI then pcall(rebuildWorldTabUI) end
         if sendNotification then pcall(sendNotification, "Antrean world dikosongkan!") end
     elseif name == "sb_world_file" or name == "sb_world_file_input" then
         CFG.world_file_name = tostring(value or ""):gsub("^%s+", ""):gsub("%s+$", "")
@@ -3915,6 +3980,7 @@ local function handleUIValue(vtype, name, value)
             end
             persistConfig()
             updateToolDisplayList()
+            if rebuildStorageTabUI then pcall(rebuildStorageTabUI) end
             if sendNotification then pcall(sendNotification, string.format("%d Gudang Alat ditambahkan! (Total: %d)", added, #CFG.storage_tool_list)) end
         else
             if sendNotification then pcall(sendNotification, "Isi Nama World Gudang Alat dulu!") end
@@ -3988,6 +4054,7 @@ local function handleUIValue(vtype, name, value)
                 pcall(editValue, "sb_edit_tool_door", "")
             end
             if sendNotification then pcall(sendNotification, string.format("Tool %s dihapus! (Total: %d)", rn, #CFG.storage_tool_list)) end
+            if rebuildStorageTabUI then pcall(rebuildStorageTabUI) end
         else
             local newW = readGLString("sb_edit_tool_name", STATE.buf_edit_tool_name or ""):upper()
             local newD = readGLString("sb_edit_tool_door", STATE.buf_edit_tool_door or "")
@@ -3998,6 +4065,7 @@ local function handleUIValue(vtype, name, value)
             persistConfig()
             updateToolDisplayList()
             if sendNotification then pcall(sendNotification, string.format("Tool diupdate -> %s:%s", entry.name, (entry.door ~= "" and entry.door or "-"))) end
+            if rebuildStorageTabUI then pcall(rebuildStorageTabUI) end
         end
     elseif name == "sb_btn_fill_cur_block" then
         local curW = getWorldNameSafe()
@@ -4049,6 +4117,7 @@ local function handleUIValue(vtype, name, value)
                 pcall(editValue, "sb_edit_block_door", "")
             end
             if sendNotification then pcall(sendNotification, string.format("Block %s dihapus! (Total: %d)", rn, #CFG.storage_block_list)) end
+            if rebuildStorageTabUI then pcall(rebuildStorageTabUI) end
         else
             local newW = readGLString("sb_edit_block_name", STATE.buf_edit_block_name or ""):upper()
             local newD = readGLString("sb_edit_block_door", STATE.buf_edit_block_door or "")
@@ -4059,6 +4128,7 @@ local function handleUIValue(vtype, name, value)
             persistConfig()
             updateBlockDisplayList()
             if sendNotification then pcall(sendNotification, string.format("Block diupdate -> %s:%s", entry.name, (entry.door ~= "" and entry.door or "-"))) end
+            if rebuildStorageTabUI then pcall(rebuildStorageTabUI) end
         end
     elseif name == "sb_chk_cur_tool_action" then
         if toBoolVal(value) then
@@ -4097,6 +4167,7 @@ local function handleUIValue(vtype, name, value)
         CFG.storage_tool_list = {}
         persistConfig()
         updateToolDisplayList()
+        if rebuildStorageTabUI then pcall(rebuildStorageTabUI) end
         if sendNotification then pcall(sendNotification, "Gudang Alat dikosongkan!") end
 
     elseif name == "sb_input_add_block" then
@@ -4133,6 +4204,7 @@ local function handleUIValue(vtype, name, value)
             end
             persistConfig()
             updateBlockDisplayList()
+            if rebuildStorageTabUI then pcall(rebuildStorageTabUI) end
             if sendNotification then pcall(sendNotification, string.format("%d Gudang Block ditambahkan! (Total: %d)", added, #CFG.storage_block_list)) end
         else
             if sendNotification then pcall(sendNotification, "Isi Nama World Gudang Block dulu!") end
@@ -4173,6 +4245,7 @@ local function handleUIValue(vtype, name, value)
         CFG.storage_block_list = {}
         persistConfig()
         updateBlockDisplayList()
+        if rebuildStorageTabUI then pcall(rebuildStorageTabUI) end
         if sendNotification then pcall(sendNotification, "Gudang Block dikosongkan!") end
 
     elseif name == "sb_block_id" then
