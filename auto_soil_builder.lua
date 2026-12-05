@@ -3065,6 +3065,7 @@ local function registerNativeSoilUI()
             end
             if uiWorld.addChildButton then
                 uiWorld:addChildButton(dlgWorldList.menu, "Apply Edit / Delete", "sb_btn_edit_world_apply")
+                uiWorld:addChildButton(dlgWorldList.menu, "View Live List", "sb_btn_view_worlds")
             end
         end
     end
@@ -3180,14 +3181,38 @@ local function registerNativeSoilUI()
                 uiStorage:addChildInputString(dlgTool.menu, "Tool Door", STATE.buf_tool_door, "Door", "Optional", "DoorFront", "sb_input_add_tool_door")
             end
             if uiStorage.addChildToggle then
-                uiStorage:addChildToggle(dlgTool.menu, "Use Current World", false, "sb_chk_cur_tool_action")
                 uiStorage:addChildToggle(dlgTool.menu, "Clear Tool List", false, "sb_chk_clear_tool_action")
             end
             if uiStorage.addChildButton then
+                uiStorage:addChildButton(dlgTool.menu, "Use Current World", "sb_btn_fill_cur_tool")
                 uiStorage:addChildButton(dlgTool.menu, "+ Add Tool Stor", "sb_btn_add_tool_direct")
             end
         end
-        uiStorage:addButton("Tool List", "sb_btn_manage_tools")
+
+        local dlgToolList = uiStorage:addDialog("Tool List", "Pilih Tool Storage untuk Edit atau Hapus", {})
+        if dlgToolList and dlgToolList.menu then
+            if #CFG.storage_tool_list > 0 and uiStorage.addChildToggle then
+                for i, s in ipairs(CFG.storage_tool_list) do
+                    local dVal = (s.door and s.door ~= "") and s.door or "-"
+                    uiStorage:addChildToggle(dlgToolList.menu, string.format("%d. %s:%s", i, s.name, dVal), i == 1, "sb_tl_pick_" .. tostring(i))
+                end
+                STATE.buf_edit_tool_idx = 1
+            elseif uiStorage.addChildTooltip then
+                uiStorage:addChildTooltip(dlgToolList.menu, "Tool List Kosong", "Tambahkan lewat 'Tool Storage Setup' lalu reload untuk switch.", "Info", false)
+            end
+            if uiStorage.addChildInputString then
+                local firstT = CFG.storage_tool_list[1]
+                uiStorage:addChildInputString(dlgToolList.menu, "New World", firstT and firstT.name or "", "World", "Nama world baru", "Public", "sb_edit_tool_name")
+                uiStorage:addChildInputString(dlgToolList.menu, "New Door ID", firstT and firstT.door or "", "Door ID", "'-' = White Door", "DoorFront", "sb_edit_tool_door")
+            end
+            if uiStorage.addChildToggle then
+                uiStorage:addChildToggle(dlgToolList.menu, "Delete Selected (ON = Hapus)", false, "sb_edit_tool_delete")
+            end
+            if uiStorage.addChildButton then
+                uiStorage:addChildButton(dlgToolList.menu, "Apply Edit / Delete", "sb_btn_edit_tool_apply")
+                uiStorage:addChildButton(dlgToolList.menu, "View Live List", "sb_btn_manage_tools")
+            end
+        end
 
         local dlgBlock = uiStorage:addDialog("Block Storage Setup", "Tambah & kelola gudang block", {})
         if dlgBlock and dlgBlock.menu then
@@ -3196,14 +3221,38 @@ local function registerNativeSoilUI()
                 uiStorage:addChildInputString(dlgBlock.menu, "Block Door", STATE.buf_block_door, "Door", "Optional", "DoorFront", "sb_input_add_block_door")
             end
             if uiStorage.addChildToggle then
-                uiStorage:addChildToggle(dlgBlock.menu, "Use Current World", false, "sb_chk_cur_block_action")
                 uiStorage:addChildToggle(dlgBlock.menu, "Clear Block List", false, "sb_chk_clear_block_action")
             end
             if uiStorage.addChildButton then
+                uiStorage:addChildButton(dlgBlock.menu, "Use Current World", "sb_btn_fill_cur_block")
                 uiStorage:addChildButton(dlgBlock.menu, "+ Add Block Stor", "sb_btn_add_block_direct")
             end
         end
-        uiStorage:addButton("Block List", "sb_btn_manage_blocks")
+
+        local dlgBlockList = uiStorage:addDialog("Block List", "Pilih Block Storage untuk Edit atau Hapus", {})
+        if dlgBlockList and dlgBlockList.menu then
+            if #CFG.storage_block_list > 0 and uiStorage.addChildToggle then
+                for i, s in ipairs(CFG.storage_block_list) do
+                    local dVal = (s.door and s.door ~= "") and s.door or "-"
+                    uiStorage:addChildToggle(dlgBlockList.menu, string.format("%d. %s:%s", i, s.name, dVal), i == 1, "sb_bl_pick_" .. tostring(i))
+                end
+                STATE.buf_edit_block_idx = 1
+            elseif uiStorage.addChildTooltip then
+                uiStorage:addChildTooltip(dlgBlockList.menu, "Block List Kosong", "Tambahkan lewat 'Block Storage Setup' lalu reload untuk switch.", "Info", false)
+            end
+            if uiStorage.addChildInputString then
+                local firstB = CFG.storage_block_list[1]
+                uiStorage:addChildInputString(dlgBlockList.menu, "New World", firstB and firstB.name or "", "World", "Nama world baru", "Public", "sb_edit_block_name")
+                uiStorage:addChildInputString(dlgBlockList.menu, "New Door ID", firstB and firstB.door or "", "Door ID", "'-' = White Door", "DoorFront", "sb_edit_block_door")
+            end
+            if uiStorage.addChildToggle then
+                uiStorage:addChildToggle(dlgBlockList.menu, "Delete Selected (ON = Hapus)", false, "sb_edit_block_delete")
+            end
+            if uiStorage.addChildButton then
+                uiStorage:addChildButton(dlgBlockList.menu, "Apply Edit / Delete", "sb_btn_edit_block_apply")
+                uiStorage:addChildButton(dlgBlockList.menu, "View Live List", "sb_btn_manage_blocks")
+            end
+        end
 
         local dlgMat = uiStorage:addDialog("Block & Water", "Atur Block ID dan Water Elevator", {})
         if dlgMat and dlgMat.menu then
@@ -3889,6 +3938,128 @@ local function handleUIValue(vtype, name, value)
         else
             if sendNotification then pcall(sendNotification, "Anda belum masuk ke dalam world!") end
         end
+    elseif name == "sb_btn_fill_cur_tool" then
+        local curW = getWorldNameSafe()
+        if curW ~= "" and curW ~= "EXIT" then
+            STATE.buf_tool_name = curW:upper()
+            if editValue then pcall(editValue, "sb_input_add_tool", STATE.buf_tool_name) end
+            if sendNotification then pcall(sendNotification, "Tool Storage diisi ke form: " .. STATE.buf_tool_name) end
+        else
+            if sendNotification then pcall(sendNotification, "Anda belum masuk ke dalam world!") end
+        end
+    elseif name:match("^sb_tl_pick_%d+$") then
+        local idx = tonumber(name:match("^sb_tl_pick_(%d+)$"))
+        if idx and CFG.storage_tool_list[idx] and toBoolVal(value) then
+            STATE.buf_edit_tool_idx = idx
+            local entry = CFG.storage_tool_list[idx]
+            STATE.buf_edit_tool_name = entry.name or ""
+            STATE.buf_edit_tool_door = entry.door or ""
+            if editValue then
+                for j = 1, #CFG.storage_tool_list do
+                    if j ~= idx then pcall(editValue, "sb_tl_pick_" .. tostring(j), false) end
+                end
+                pcall(editValue, "sb_edit_tool_name", STATE.buf_edit_tool_name)
+                pcall(editValue, "sb_edit_tool_door", STATE.buf_edit_tool_door)
+            end
+            if sendNotification then pcall(sendNotification, "Tool dipilih: " .. entry.name) end
+        end
+    elseif name == "sb_edit_tool_name" then
+        STATE.buf_edit_tool_name = cleanStrVal(value):upper()
+    elseif name == "sb_edit_tool_door" then
+        STATE.buf_edit_tool_door = cleanStrVal(value)
+    elseif name == "sb_edit_tool_delete" then
+        STATE.buf_edit_tool_delete = toBoolVal(value)
+    elseif name == "sb_btn_edit_tool_apply" then
+        local idx = tonumber(STATE.buf_edit_tool_idx) or 1
+        local entry = CFG.storage_tool_list[idx]
+        if not entry then
+            if sendNotification then pcall(sendNotification, "Pilih Tool Storage dari daftar dulu!") end
+        elseif STATE.buf_edit_tool_delete then
+            local rn = entry.name
+            table.remove(CFG.storage_tool_list, idx)
+            STATE.buf_edit_tool_delete = false
+            STATE.buf_edit_tool_name = ""
+            STATE.buf_edit_tool_door = ""
+            persistConfig()
+            updateToolDisplayList()
+            if editValue then
+                pcall(editValue, "sb_edit_tool_delete", false)
+                pcall(editValue, "sb_edit_tool_name", "")
+                pcall(editValue, "sb_edit_tool_door", "")
+            end
+            if sendNotification then pcall(sendNotification, string.format("Tool %s dihapus! (Total: %d)", rn, #CFG.storage_tool_list)) end
+        else
+            local newW = readGLString("sb_edit_tool_name", STATE.buf_edit_tool_name or ""):upper()
+            local newD = readGLString("sb_edit_tool_door", STATE.buf_edit_tool_door or "")
+            if newW ~= "" and newW ~= "EXIT" then entry.name = newW end
+            if newD == "-" then entry.door = "" elseif newD ~= "" then entry.door = newD end
+            STATE.buf_edit_tool_name = entry.name
+            STATE.buf_edit_tool_door = entry.door
+            persistConfig()
+            updateToolDisplayList()
+            if sendNotification then pcall(sendNotification, string.format("Tool diupdate -> %s:%s", entry.name, (entry.door ~= "" and entry.door or "-"))) end
+        end
+    elseif name == "sb_btn_fill_cur_block" then
+        local curW = getWorldNameSafe()
+        if curW ~= "" and curW ~= "EXIT" then
+            STATE.buf_block_name = curW:upper()
+            if editValue then pcall(editValue, "sb_input_add_block", STATE.buf_block_name) end
+            if sendNotification then pcall(sendNotification, "Block Storage diisi ke form: " .. STATE.buf_block_name) end
+        else
+            if sendNotification then pcall(sendNotification, "Anda belum masuk ke dalam world!") end
+        end
+    elseif name:match("^sb_bl_pick_%d+$") then
+        local idx = tonumber(name:match("^sb_bl_pick_(%d+)$"))
+        if idx and CFG.storage_block_list[idx] and toBoolVal(value) then
+            STATE.buf_edit_block_idx = idx
+            local entry = CFG.storage_block_list[idx]
+            STATE.buf_edit_block_name = entry.name or ""
+            STATE.buf_edit_block_door = entry.door or ""
+            if editValue then
+                for j = 1, #CFG.storage_block_list do
+                    if j ~= idx then pcall(editValue, "sb_bl_pick_" .. tostring(j), false) end
+                end
+                pcall(editValue, "sb_edit_block_name", STATE.buf_edit_block_name)
+                pcall(editValue, "sb_edit_block_door", STATE.buf_edit_block_door)
+            end
+            if sendNotification then pcall(sendNotification, "Block dipilih: " .. entry.name) end
+        end
+    elseif name == "sb_edit_block_name" then
+        STATE.buf_edit_block_name = cleanStrVal(value):upper()
+    elseif name == "sb_edit_block_door" then
+        STATE.buf_edit_block_door = cleanStrVal(value)
+    elseif name == "sb_edit_block_delete" then
+        STATE.buf_edit_block_delete = toBoolVal(value)
+    elseif name == "sb_btn_edit_block_apply" then
+        local idx = tonumber(STATE.buf_edit_block_idx) or 1
+        local entry = CFG.storage_block_list[idx]
+        if not entry then
+            if sendNotification then pcall(sendNotification, "Pilih Block Storage dari daftar dulu!") end
+        elseif STATE.buf_edit_block_delete then
+            local rn = entry.name
+            table.remove(CFG.storage_block_list, idx)
+            STATE.buf_edit_block_delete = false
+            STATE.buf_edit_block_name = ""
+            STATE.buf_edit_block_door = ""
+            persistConfig()
+            updateBlockDisplayList()
+            if editValue then
+                pcall(editValue, "sb_edit_block_delete", false)
+                pcall(editValue, "sb_edit_block_name", "")
+                pcall(editValue, "sb_edit_block_door", "")
+            end
+            if sendNotification then pcall(sendNotification, string.format("Block %s dihapus! (Total: %d)", rn, #CFG.storage_block_list)) end
+        else
+            local newW = readGLString("sb_edit_block_name", STATE.buf_edit_block_name or ""):upper()
+            local newD = readGLString("sb_edit_block_door", STATE.buf_edit_block_door or "")
+            if newW ~= "" and newW ~= "EXIT" then entry.name = newW end
+            if newD == "-" then entry.door = "" elseif newD ~= "" then entry.door = newD end
+            STATE.buf_edit_block_name = entry.name
+            STATE.buf_edit_block_door = entry.door
+            persistConfig()
+            updateBlockDisplayList()
+            if sendNotification then pcall(sendNotification, string.format("Block diupdate -> %s:%s", entry.name, (entry.door ~= "" and entry.door or "-"))) end
+        end
     elseif name == "sb_chk_cur_tool_action" then
         if toBoolVal(value) then
             handleUIValue(0, "sb_btn_add_cur_tool", true)
@@ -4104,9 +4275,11 @@ local ALL_UI_ALIASES = {
     "sb_ignore_lock", "sb_use_wl", "sb_wl_public", "sb_use_sl", "sb_sl_ignore", "sb_sl_public",
     "sb_use_jammer", "sb_use_id_door", "sb_pick_id_door", "sb_input_id_door", "sb_in_id_door_id", "sb_door_id", "sb_door_label", "sb_delay_tele_door",
     "sb_use_blocker", "sb_pick_blocker", "sb_input_blocker", "sb_in_blocker_id",
-    "sb_input_add_tool", "sb_input_add_tool_door", "sb_btn_add_tool_direct", "sb_btn_add_cur_tool", "sb_btn_manage_tools", "sb_btn_clear_tool_direct",
+    "sb_input_add_tool", "sb_input_add_tool_door", "sb_btn_add_tool_direct", "sb_btn_add_cur_tool", "sb_btn_fill_cur_tool", "sb_btn_manage_tools", "sb_btn_clear_tool_direct",
+    "sb_edit_tool_name", "sb_edit_tool_door", "sb_edit_tool_delete", "sb_btn_edit_tool_apply",
     "sb_chk_cur_tool_action", "sb_chk_clear_tool_action",
-    "sb_input_add_block", "sb_input_add_block_door", "sb_btn_add_block_direct", "sb_btn_add_cur_block", "sb_btn_manage_blocks", "sb_btn_clear_block_direct",
+    "sb_input_add_block", "sb_input_add_block_door", "sb_btn_add_block_direct", "sb_btn_add_cur_block", "sb_btn_fill_cur_block", "sb_btn_manage_blocks", "sb_btn_clear_block_direct",
+    "sb_edit_block_name", "sb_edit_block_door", "sb_edit_block_delete", "sb_btn_edit_block_apply",
     "sb_chk_cur_block_action", "sb_chk_clear_block_action",
     "sb_block_id", "sb_chk_enable_water", "sb_in_water_id", "sb_in_water_x",
     "sb_toggle_mode_3zigzag", "sb_in_row_step", "sb_in_start_y", "sb_in_end_y", "sb_in_start_x", "sb_in_end_x",
@@ -4115,6 +4288,12 @@ local ALL_UI_ALIASES = {
 }
 for i = 1, math.max(50, #CFG.farm_world_list) do
     table.insert(ALL_UI_ALIASES, "sb_wl_pick_" .. tostring(i))
+end
+for i = 1, math.max(30, #CFG.storage_tool_list) do
+    table.insert(ALL_UI_ALIASES, "sb_tl_pick_" .. tostring(i))
+end
+for i = 1, math.max(30, #CFG.storage_block_list) do
+    table.insert(ALL_UI_ALIASES, "sb_bl_pick_" .. tostring(i))
 end
 
 if setOnValue then
