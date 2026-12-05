@@ -2907,8 +2907,8 @@ local function registerNativeSoilUI()
     uiWorld:addLabelApp("Boren Soil Builder", "Storefront")
     uiWorld:addToggleButton("Start / Stop", false, "sb_run_power")
     uiWorld:addToggle("Pause Bot", false, "sb_pause_toggle", false)
-    uiWorld:addDisplayList("Bot Status", "[]", "sb_power_status_list")
-    uiWorld:addDisplayList("World Queue", "[]", "sb_world_display_list")
+    uiWorld:addDisplayList("Bot Status", "Default", "sb_power_status_list")
+    uiWorld:addDisplayList("World Queue", "Default", "sb_world_display_list")
     uiWorld:addDivider()
 
     if uiWorld.addDialog then
@@ -3157,10 +3157,8 @@ local function buildPowerStatusRows()
         row1Sub = tostring(STATE.current_status_title ~= "" and STATE.current_status_title or "Proses Soil Farm")
     end
     return {
-        { row1Title, row1Sub },
-        { "World Aktif: " .. tostring(STATE.active_world ~= "" and STATE.active_world or "-"), "Door: " .. tostring(STATE.active_door ~= "" and STATE.active_door or "-") },
-        { "Progress Grid", string.format("Baris Y=%d | Col=%d", STATE.active_row or 0, STATE.active_col or 0) },
-        { "Statistik", string.format("Selesai: %d | Terpasang: %d block", STATE.worlds_completed or 0, STATE.total_placed_blocks or 0) }
+        { row1Title, row1Sub .. " | World: " .. tostring(STATE.active_world ~= "" and STATE.active_world or "-") .. " (" .. tostring(STATE.active_door ~= "" and STATE.active_door or "-") .. ")" },
+        { string.format("Grid: Y=%d Col=%d", STATE.active_row or 0, STATE.active_col or 0), string.format("Selesai: %d | Block: %d | Queue: %d", STATE.worlds_completed or 0, STATE.total_placed_blocks or 0, #CFG.farm_world_list) }
     }
 end
 
