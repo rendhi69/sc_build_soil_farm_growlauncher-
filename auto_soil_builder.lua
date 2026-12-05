@@ -172,15 +172,12 @@ end
 
 local STORAGE_DIR_PREFIXES = {
     "/storage/emulated/0/Android/media/launcher.powerkuy.growlauncher/ScriptLua/",
+    "/storage/emulated/0/Android/data/launcher.powerkuy.growlauncher/files/ScriptLua/",
     "/storage/emulated/0/Download/",
     "",
 }
 
 local function safeReadFile(path)
-    if readFile and type(readFile) == "function" then
-        local ok, data = pcall(readFile, path)
-        if ok and data and data ~= "" then return data end
-    end
     if io and type(io.open) == "function" then
         for _, prefix in ipairs(STORAGE_DIR_PREFIXES) do
             local full = (path:sub(1, 1) == "/") and path or (prefix .. path)
@@ -192,14 +189,15 @@ local function safeReadFile(path)
             end
         end
     end
+    if readFile and type(readFile) == "function" then
+        local ok, data = pcall(readFile, path)
+        if ok and data and data ~= "" then return data end
+    end
     return nil
 end
 
 local function safeWriteFile(path, content)
-    if writeFile and type(writeFile) == "function" then
-        local ok = pcall(writeFile, path, content)
-        if ok then return true end
-    end
+    local wrote = false
     if io and type(io.open) == "function" then
         for _, prefix in ipairs(STORAGE_DIR_PREFIXES) do
             local full = (path:sub(1, 1) == "/") and path or (prefix .. path)
@@ -207,14 +205,25 @@ local function safeWriteFile(path, content)
             if okF and f then
                 local okW = pcall(function() f:write(content) end)
                 f:close()
-                if okW then return true end
+                if okW then
+                    wrote = true
+                    break
+                end
             end
         end
     end
-    return false
+    if writeFile and type(writeFile) == "function" then
+        local ok = pcall(writeFile, path, content)
+        if ok then wrote = true end
+    end
+    return wrote
 end
 
-local PREF_FILE = "boren_soil_builder_pref.json"
+local PREF_FILE        = "boren_soil_builder_pref.json"
+local CONFIG_TXT_FILE  = "boren_soil_config.txt"
+local WORLDS_TXT_FILE  = "boren_soil_worlds.txt"
+local TOOLS_TXT_FILE   = "boren_soil_tools.txt"
+local BLOCKS_TXT_FILE  = "boren_soil_blocks.txt"
 local GL_PREF_OBJ = nil
 do
     local okR, PrefMod = pcall(require, "preferences")
@@ -283,20 +292,85 @@ local function jsonDecode(str)
     return nil
 end
 
+local function parseTxtList(raw, withStatus)
+    local out = {}
+    if not raw or raw == "" then return out end
+    for line in raw:gmatch("[^\r\n]+") do
+        local s = line:gsub("^%s+", ""):gsub("%s+$", "")
+        if s ~= "" then
+            local p1, p2, p3 = s:match("^([^:|]+)[:|]?([^:|]*)[:|]?(.*)$")
+            if p1 and p1 ~= "" and p1:upper() ~= "EXIT" then
+                local entry = { name = p1:upper(), door = (p2 or "") }
+                if withStatus then
+                    local st = (p3 and p3 ~= "") and p3 or "ANTRI"
+                    entry.status = st
+                    entry.done = (st:upper() == "DONE")
+                end
+                table.insert(out, entry)
+            end
+        end
+    end
+    return out
+end
+
+local function serializeTxtList(list, withStatus)
+    local lines = {}
+    if type(list) == "table" then
+        for _, it in ipairs(list) do
+            if type(it) == "table" and it.name and it.name ~= "" then
+                local d = tostring(it.door or "")
+                if withStatus then
+                    local st = (it.done or it.status == "DONE") and "DONE" or tostring(it.status or "ANTRI")
+                    table.insert(lines, string.format("%s:%s:%s", tostring(it.name), d, st))
+                else
+                    table.insert(lines, (d ~= "") and (tostring(it.name) .. ":" .. d) or tostring(it.name))
+                end
+            end
+        end
+    end
+    return table.concat(lines, "\n")
+end
+
 local function loadPrefData()
+    local data = {}
     if GL_PREF_OBJ and GL_PREF_OBJ.get then
         local okG, raw = pcall(GL_PREF_OBJ.get, GL_PREF_OBJ, "soil_cfg_json", "")
         if okG and type(raw) == "string" and raw ~= "" then
             local decoded = jsonDecode(raw)
-            if type(decoded) == "table" then return decoded end
+            if type(decoded) == "table" then data = decoded end
         end
     end
-    local content = safeReadFile(PREF_FILE)
-    if content and content ~= "" then
-        local data = jsonDecode(content)
-        if type(data) == "table" then return data end
+    if next(data) == nil then
+        local content = safeReadFile(PREF_FILE)
+        if content and content ~= "" then
+            local decoded = jsonDecode(content)
+            if type(decoded) == "table" then data = decoded end
+        end
     end
-    return {}
+    local cfgTxt = safeReadFile(CONFIG_TXT_FILE)
+    if cfgTxt and cfgTxt ~= "" then
+        for line in cfgTxt:gmatch("[^\r\n]+") do
+            local k, t, v = line:match("^([^=]+)=([snb]):(.*)$")
+            if k and t then
+                if t == "b" then data[k] = (v == "true")
+                elseif t == "n" then data[k] = tonumber(v) or data[k]
+                else data[k] = v end
+            end
+        end
+    end
+    local wTxt = safeReadFile(WORLDS_TXT_FILE)
+    if wTxt ~= nil then
+        data.farm_world_list = parseTxtList(wTxt, true)
+    end
+    local tTxt = safeReadFile(TOOLS_TXT_FILE)
+    if tTxt ~= nil then
+        data.storage_tool_list = parseTxtList(tTxt, false)
+    end
+    local bTxt = safeReadFile(BLOCKS_TXT_FILE)
+    if bTxt ~= nil then
+        data.storage_block_list = parseTxtList(bTxt, false)
+    end
+    return data
 end
 
 local PREFS = loadPrefData()
@@ -313,6 +387,23 @@ local function savePrefData(tbl)
         pcall(GL_PREF_OBJ.save, GL_PREF_OBJ)
     end
     safeWriteFile(PREF_FILE, encoded)
+
+    local cfgLines = {}
+    for k, v in pairs(PREFS) do
+        local vt = type(v)
+        if vt == "boolean" then
+            table.insert(cfgLines, string.format("%s=b:%s", tostring(k), v and "true" or "false"))
+        elseif vt == "number" then
+            table.insert(cfgLines, string.format("%s=n:%s", tostring(k), tostring(v)))
+        elseif vt == "string" then
+            table.insert(cfgLines, string.format("%s=s:%s", tostring(k), v:gsub("[\r\n]", " ")))
+        end
+    end
+    table.sort(cfgLines)
+    safeWriteFile(CONFIG_TXT_FILE, table.concat(cfgLines, "\n"))
+    safeWriteFile(WORLDS_TXT_FILE, serializeTxtList(PREFS.farm_world_list, true))
+    safeWriteFile(TOOLS_TXT_FILE, serializeTxtList(PREFS.storage_tool_list, false))
+    safeWriteFile(BLOCKS_TXT_FILE, serializeTxtList(PREFS.storage_block_list, false))
 end
 
 -- 3. GLOBAL CONFIGURATION (CFG)
@@ -3068,6 +3159,7 @@ local function registerNativeSoilUI()
                 uiStorage:addChildButton(dlgTool.menu, "+ Add Tool Stor", "sb_btn_add_tool_direct")
             end
         end
+        uiStorage:addButton("Tool List", "sb_btn_manage_tools")
 
         local dlgBlock = uiStorage:addDialog("Block Storage Setup", "Tambah & kelola gudang block", {})
         if dlgBlock and dlgBlock.menu then
@@ -3083,6 +3175,7 @@ local function registerNativeSoilUI()
                 uiStorage:addChildButton(dlgBlock.menu, "+ Add Block Stor", "sb_btn_add_block_direct")
             end
         end
+        uiStorage:addButton("Block List", "sb_btn_manage_blocks")
 
         local dlgMat = uiStorage:addDialog("Block & Water", "Atur Block ID dan Water Elevator", {})
         if dlgMat and dlgMat.menu then
@@ -3102,8 +3195,6 @@ local function registerNativeSoilUI()
     end
 
     uiStorage:addDivider()
-    uiStorage:addButton("Tool List", "sb_btn_manage_tools")
-    uiStorage:addButton("Block List", "sb_btn_manage_blocks")
     uiStorage:addDisplayList("Tool Storage List", "[]", "sb_tool_display_list")
     uiStorage:addDisplayList("Block Storage List", "[]", "sb_block_display_list")
 
