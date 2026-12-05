@@ -170,17 +170,26 @@ local function safeClock()
     return 0
 end
 
+local STORAGE_DIR_PREFIXES = {
+    "/storage/emulated/0/Android/media/launcher.powerkuy.growlauncher/ScriptLua/",
+    "/storage/emulated/0/Download/",
+    "",
+}
+
 local function safeReadFile(path)
     if readFile and type(readFile) == "function" then
         local ok, data = pcall(readFile, path)
         if ok and data and data ~= "" then return data end
     end
     if io and type(io.open) == "function" then
-        local okF, f = pcall(io.open, path, "r")
-        if okF and f then
-            local data = f:read("*a")
-            f:close()
-            return data
+        for _, prefix in ipairs(STORAGE_DIR_PREFIXES) do
+            local full = (path:sub(1, 1) == "/") and path or (prefix .. path)
+            local okF, f = pcall(io.open, full, "r")
+            if okF and f then
+                local data = f:read("*a")
+                f:close()
+                if data and data ~= "" then return data end
+            end
         end
     end
     return nil
@@ -192,17 +201,31 @@ local function safeWriteFile(path, content)
         if ok then return true end
     end
     if io and type(io.open) == "function" then
-        local okF, f = pcall(io.open, path, "w")
-        if okF and f then
-            f:write(content)
-            f:close()
-            return true
+        for _, prefix in ipairs(STORAGE_DIR_PREFIXES) do
+            local full = (path:sub(1, 1) == "/") and path or (prefix .. path)
+            local okF, f = pcall(io.open, full, "w")
+            if okF and f then
+                local okW = pcall(function() f:write(content) end)
+                f:close()
+                if okW then return true end
+            end
         end
     end
     return false
 end
 
 local PREF_FILE = "boren_soil_builder_pref.json"
+local GL_PREF_OBJ = nil
+do
+    local okR, PrefMod = pcall(require, "preferences")
+    if (not okR) or (not PrefMod) then
+        okR, PrefMod = pcall(require, "Preferences")
+    end
+    if okR and PrefMod and type(PrefMod.new) == "function" then
+        local okN, inst = pcall(PrefMod.new, PrefMod, PREF_FILE)
+        if okN and inst then GL_PREF_OBJ = inst end
+    end
+end
 
 local function jsonEncode(tbl)
     if JSON and JSON.stringify then
@@ -250,10 +273,24 @@ local function jsonDecode(str)
         local ok, res = pcall(json.decode, str)
         if ok and res then return res end
     end
+    if require then
+        local okJ, jMod = pcall(require, "json")
+        if okJ and jMod and type(jMod.decode) == "function" then
+            local okD, res = pcall(jMod.decode, str)
+            if okD and res then return res end
+        end
+    end
     return nil
 end
 
 local function loadPrefData()
+    if GL_PREF_OBJ and GL_PREF_OBJ.get then
+        local okG, raw = pcall(GL_PREF_OBJ.get, GL_PREF_OBJ, "soil_cfg_json", "")
+        if okG and type(raw) == "string" and raw ~= "" then
+            local decoded = jsonDecode(raw)
+            if type(decoded) == "table" then return decoded end
+        end
+    end
     local content = safeReadFile(PREF_FILE)
     if content and content ~= "" then
         local data = jsonDecode(content)
@@ -270,7 +307,12 @@ end
 
 local function savePrefData(tbl)
     PREFS = tbl or PREFS
-    safeWriteFile(PREF_FILE, jsonEncode(PREFS))
+    local encoded = jsonEncode(PREFS)
+    if GL_PREF_OBJ and GL_PREF_OBJ.set and GL_PREF_OBJ.save then
+        pcall(GL_PREF_OBJ.set, GL_PREF_OBJ, "soil_cfg_json", encoded)
+        pcall(GL_PREF_OBJ.save, GL_PREF_OBJ)
+    end
+    safeWriteFile(PREF_FILE, encoded)
 end
 
 -- 3. GLOBAL CONFIGURATION (CFG)
@@ -2924,19 +2966,6 @@ local function registerNativeSoilUI()
             end
             if uiWorld.addChildButton then
                 uiWorld:addChildButton(dlgAddWorld.menu, "+ Add World", "sb_btn_add_world")
-            end
-        end
-
-        local dlgFile = uiWorld:addDialog("World File", "Save / Load daftar world dari file", {})
-        if dlgFile and dlgFile.menu then
-            if uiWorld.addChildInputString then
-                uiWorld:addChildInputString(dlgFile.menu, "Queue File", CFG.world_file_name, "File", "boren_soil_worlds.txt", "Description", "sb_world_file_input")
-            end
-            if uiWorld.addChildToggle then
-                uiWorld:addChildToggle(dlgFile.menu, "Load Mode (OFF=Save)", false, "sb_chk_file_load_mode")
-            end
-            if uiWorld.addChildButton then
-                uiWorld:addChildButton(dlgFile.menu, "Run File Action", "sb_btn_file_exec")
             end
         end
 
