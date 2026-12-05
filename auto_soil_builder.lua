@@ -3040,7 +3040,35 @@ local function registerNativeSoilUI()
     uiWorld:addLabelApp("Boren Soil Builder v2.8", "Storefront")
     uiWorld:addToggleButton("Start / Stop", false, "sb_run_power")
     uiWorld:addToggle("Pause Bot", false, "sb_pause_toggle", false)
-    uiWorld:addButton("World List", "sb_btn_view_worlds")
+
+    if uiWorld.addDialog then
+        local dlgWorldList = uiWorld:addDialog("World List", "Pilih world dari daftar untuk Edit atau Hapus", {})
+        if dlgWorldList and dlgWorldList.menu then
+            if #CFG.farm_world_list > 0 and uiWorld.addChildToggle then
+                for i, w in ipairs(CFG.farm_world_list) do
+                    local dVal = (w.door and w.door ~= "") and w.door or "-"
+                    local st = (w.done or w.status == "DONE") and "DONE" or (w.status or "ANTRI")
+                    local lbl = string.format("%d. %s:%s [%s]", i, w.name, dVal, st)
+                    uiWorld:addChildToggle(dlgWorldList.menu, lbl, i == 1, "sb_wl_pick_" .. tostring(i))
+                end
+                STATE.buf_edit_idx = 1
+            elseif uiWorld.addChildTooltip then
+                uiWorld:addChildTooltip(dlgWorldList.menu, "World List Kosong", "Tambahkan world lewat 'World Setup' lalu reload script untuk memilih dari daftar.", "Info", false)
+            end
+            if uiWorld.addChildInputString then
+                local firstW = CFG.farm_world_list[1]
+                uiWorld:addChildInputString(dlgWorldList.menu, "New World", firstW and firstW.name or "", "World", "Nama world baru", "Public", "sb_edit_world_name")
+                uiWorld:addChildInputString(dlgWorldList.menu, "New Door ID", firstW and firstW.door or "", "Door ID", "'-' = White Door", "DoorFront", "sb_edit_world_door")
+            end
+            if uiWorld.addChildToggle then
+                uiWorld:addChildToggle(dlgWorldList.menu, "Delete Selected (ON = Hapus)", false, "sb_edit_world_delete")
+            end
+            if uiWorld.addChildButton then
+                uiWorld:addChildButton(dlgWorldList.menu, "Apply Edit / Delete", "sb_btn_edit_world_apply")
+            end
+        end
+    end
+
     uiWorld:addDisplayList("Bot Status", "[]", "sb_power_status_list")
     uiWorld:addDisplayList("World Queue", "[]", "sb_world_display_list")
     uiWorld:addDivider()
@@ -3058,23 +3086,6 @@ local function registerNativeSoilUI()
             if uiWorld.addChildButton then
                 uiWorld:addChildButton(dlgAddWorld.menu, "Use Current World", "sb_btn_fill_cur_world")
                 uiWorld:addChildButton(dlgAddWorld.menu, "+ Add World", "sb_btn_add_world")
-            end
-        end
-
-        local dlgEditWorld = uiWorld:addDialog("Edit / Delete World", "Ubah atau hapus world berdasarkan nomor urut", {})
-        if dlgEditWorld and dlgEditWorld.menu then
-            if uiWorld.addChildInputInt then
-                uiWorld:addChildInputInt(dlgEditWorld.menu, "World No (#)", "1", "No", "1", "FormatListNumbered", "sb_edit_world_idx")
-            end
-            if uiWorld.addChildInputString then
-                uiWorld:addChildInputString(dlgEditWorld.menu, "New World", "", "World", "Kosongkan jika tetap", "Public", "sb_edit_world_name")
-                uiWorld:addChildInputString(dlgEditWorld.menu, "New Door ID", "", "Door ID", "'-' = White Door", "DoorFront", "sb_edit_world_door")
-            end
-            if uiWorld.addChildToggle then
-                uiWorld:addChildToggle(dlgEditWorld.menu, "Delete World (ON = Hapus)", false, "sb_edit_world_delete")
-            end
-            if uiWorld.addChildButton then
-                uiWorld:addChildButton(dlgEditWorld.menu, "Apply Edit / Delete", "sb_btn_edit_world_apply")
             end
         end
 
@@ -3600,8 +3611,22 @@ local function handleUIValue(vtype, name, value)
         else
             if sendNotification then pcall(sendNotification, "Anda belum masuk ke dalam world!") end
         end
-    elseif name == "sb_edit_world_idx" then
-        STATE.buf_edit_idx = math.max(1, math.floor(tonumber(value) or 1))
+    elseif name:match("^sb_wl_pick_%d+$") then
+        local idx = tonumber(name:match("^sb_wl_pick_(%d+)$"))
+        if idx and CFG.farm_world_list[idx] and toBoolVal(value) then
+            STATE.buf_edit_idx = idx
+            local entry = CFG.farm_world_list[idx]
+            STATE.buf_edit_name = entry.name or ""
+            STATE.buf_edit_door = entry.door or ""
+            if editValue then
+                for j = 1, #CFG.farm_world_list do
+                    if j ~= idx then pcall(editValue, "sb_wl_pick_" .. tostring(j), false) end
+                end
+                pcall(editValue, "sb_edit_world_name", STATE.buf_edit_name)
+                pcall(editValue, "sb_edit_world_door", STATE.buf_edit_door)
+            end
+            if sendNotification then pcall(sendNotification, string.format("World dipilih: %s (Door: %s)", entry.name, (entry.door ~= "" and entry.door or "-"))) end
+        end
     elseif name == "sb_edit_world_name" then
         STATE.buf_edit_name = cleanStrVal(value):upper()
     elseif name == "sb_edit_world_door" then
@@ -3609,11 +3634,10 @@ local function handleUIValue(vtype, name, value)
     elseif name == "sb_edit_world_delete" then
         STATE.buf_edit_delete = toBoolVal(value)
     elseif name == "sb_btn_edit_world_apply" then
-        local idx = tonumber(readGLString("sb_edit_world_idx", tostring(STATE.buf_edit_idx or 1))) or (STATE.buf_edit_idx or 1)
-        idx = math.floor(idx)
+        local idx = tonumber(STATE.buf_edit_idx) or 1
         local entry = CFG.farm_world_list[idx]
         if not entry then
-            if sendNotification then pcall(sendNotification, string.format("Nomor world #%d tidak ditemukan!", idx)) end
+            if sendNotification then pcall(sendNotification, "Pilih world dari switch daftar di atas dulu!") end
         elseif STATE.buf_edit_delete then
             local removedName = entry.name
             table.remove(CFG.farm_world_list, idx)
@@ -3627,7 +3651,7 @@ local function handleUIValue(vtype, name, value)
                 pcall(editValue, "sb_edit_world_name", "")
                 pcall(editValue, "sb_edit_world_door", "")
             end
-            if sendNotification then pcall(sendNotification, string.format("World #%d (%s) dihapus!", idx, removedName)) end
+            if sendNotification then pcall(sendNotification, string.format("World %s dihapus! (Total: %d)", removedName, #CFG.farm_world_list)) end
         else
             local newW = readGLString("sb_edit_world_name", STATE.buf_edit_name or ""):upper()
             local newD = readGLString("sb_edit_world_door", STATE.buf_edit_door or "")
@@ -3637,15 +3661,11 @@ local function handleUIValue(vtype, name, value)
             elseif newD ~= "" then
                 entry.door = newD
             end
-            STATE.buf_edit_name = ""
-            STATE.buf_edit_door = ""
+            STATE.buf_edit_name = entry.name
+            STATE.buf_edit_door = entry.door
             persistConfig()
             updateWorldDisplayList()
-            if editValue then
-                pcall(editValue, "sb_edit_world_name", "")
-                pcall(editValue, "sb_edit_world_door", "")
-            end
-            if sendNotification then pcall(sendNotification, string.format("World #%d diupdate -> %s", idx, entry.name)) end
+            if sendNotification then pcall(sendNotification, string.format("World diupdate -> %s:%s", entry.name, (entry.door ~= "" and entry.door or "-"))) end
         end
     elseif name == "sb_chk_cur_world_action" then
         if toBoolVal(value) then
@@ -4093,6 +4113,9 @@ local ALL_UI_ALIASES = {
     "sb_modfly", "sb_anti_lava", "sb_delay_place", "sb_delay_walk", "sb_delay_punch", "sb_delay_warp",
     "sb_btn_clear_console", "sb_btn_refresh_bag",
 }
+for i = 1, math.max(50, #CFG.farm_world_list) do
+    table.insert(ALL_UI_ALIASES, "sb_wl_pick_" .. tostring(i))
+end
 
 if setOnValue then
     for _, aliasName in ipairs(ALL_UI_ALIASES) do
