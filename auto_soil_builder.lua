@@ -1643,8 +1643,41 @@ end
 -- World Lock di (doorX - 2, doorY) + Set Public
 -- Penghalang Kiri di (doorX - 2, doorY - 1) [kustom door / vent]
 -- Door ID di (0, 0) [kustom item ID, door ID & label]
+local function resolveSecurityDirection(doorX, doorY)
+    if not doorX or not doorY then return -1 end
+    local function isSecAt(dx)
+        local x1, x2 = doorX + dx, doorX + 2 * dx
+        if x1 < 0 or x1 > 99 or x2 < 0 or x2 > 99 then return false end
+        local ok1, t1 = pcall(getTile, x1, doorY)
+        if ok1 and t1 and (t1.fg == ITEM.JAMMER or t1.fg == 226 or t1.fg == 2810) then return true end
+        local ok2, t2 = pcall(getTile, x2, doorY)
+        if ok2 and t2 and (t2.fg == ITEM.WORLD_LOCK or OTHER_LOCKS[t2.fg]) then return true end
+        if doorY - 1 >= 0 then
+            local ok3, t3 = pcall(getTile, x1, doorY - 1)
+            if ok3 and t3 and (t3.fg == ITEM.SMALL_LOCK or OTHER_LOCKS[t3.fg]) then return true end
+        end
+        return false
+    end
+
+    if isSecAt(-1) then return -1 end
+    if isSecAt(1) then return 1 end
+
+    if doorX < 2 then return 1 end
+    if doorX > 97 then return -1 end
+
+    local okL1, tL1 = pcall(getTile, doorX - 1, doorY)
+    local okL2, tL2 = pcall(getTile, doorX - 2, doorY)
+    local leftBlocked = (okL1 and tL1 and tL1.fg == ITEM.BEDROCK) or (okL2 and tL2 and tL2.fg == ITEM.BEDROCK)
+    if leftBlocked and (doorX + 2 <= 99) then
+        return 1
+    end
+    return -1
+end
+
 local function inspectWorldSecurityState(doorX, doorY)
+    local dir = resolveSecurityDirection(doorX, doorY)
     local info = {
+        dir          = dir,
         has_wl       = false,
         has_sl       = false,
         has_jammer   = false,
@@ -1654,25 +1687,29 @@ local function inspectWorldSecurityState(doorX, doorY)
     }
     if not doorX or not doorY then return info end
 
-    -- 1. Check WL di (doorX - 2, doorY)
-    if doorX - 2 >= 0 then
-        local ok, t = pcall(getTile, doorX - 2, doorY)
+    local wlX  = doorX + 2 * dir
+    local jamX = doorX + dir
+    local slX  = doorX + dir
+
+    -- 1. Check WL di (doorX + 2*dir, doorY)
+    if wlX >= 0 and wlX <= 99 then
+        local ok, t = pcall(getTile, wlX, doorY)
         if ok and t and (t.fg == ITEM.WORLD_LOCK or OTHER_LOCKS[t.fg]) then
             info.has_wl = true
         end
     end
 
-    -- 2. Check Jammer di (doorX - 1, doorY)
-    if doorX - 1 >= 0 then
-        local ok, t = pcall(getTile, doorX - 1, doorY)
+    -- 2. Check Jammer di (doorX + dir, doorY)
+    if jamX >= 0 and jamX <= 99 then
+        local ok, t = pcall(getTile, jamX, doorY)
         if ok and t and (t.fg == ITEM.JAMMER or t.fg == 226 or t.fg == 2810) then
             info.has_jammer = true
         end
     end
 
-    -- 3. Check SL di (doorX - 1, doorY - 1)
-    if doorX - 1 >= 0 and doorY - 1 >= 0 then
-        local ok, t = pcall(getTile, doorX - 1, doorY - 1)
+    -- 3. Check SL di (doorX + dir, doorY - 1)
+    if slX >= 0 and slX <= 99 and doorY - 1 >= 0 then
+        local ok, t = pcall(getTile, slX, doorY - 1)
         if ok and t and (t.fg == ITEM.SMALL_LOCK or OTHER_LOCKS[t.fg]) then
             info.has_sl = true
         end
@@ -1774,22 +1811,27 @@ local function setupWorldLocks(doorX, doorY, existingSec)
         return ""
     end
     local sec = existingSec or inspectWorldSecurityState(doorX, doorY)
-    
+    local dir = sec.dir or resolveSecurityDirection(doorX, doorY)
+    local jamX = doorX + dir
+    local slX  = doorX + dir
+    local wlX  = doorX + 2 * dir
+    local dirName = (dir == 1) and "KANAN" or "KIRI"
+
     -- VALIDASI: Jika seluruh komponen kunci sudah terpasang, TIDAK USAH mencoba membuat/break lagi!
     local locksAlreadyPlaced = (sec.has_wl and sec.has_sl and sec.has_jammer and sec.has_blocker)
     if locksAlreadyPlaced then
-        addLog("`2[Lock Validasi] `wKunci world sudah terpasang lengkap (WL, Jammer, SL, Penghalang ada). Melewati pembuatan ulang.")
+        addLog("`2[Lock Validasi] `wKunci world sudah terpasang lengkap (arah " .. dirName .. "). Melewati pembuatan ulang.")
         
         -- 1. Tetap pastikan Small Lock di-reapply agar meng-cover Jammer & Penghalang
         if CFG.use_sl and sec.has_sl then
             setStatus("Re-apply Small Lock", "Re-apply SL yang sudah ada...")
-            validateAndApplySmallLock(doorX - 1, doorY - 1, CFG.sl_ignore_air, CFG.sl_public, doorX, doorY)
+            validateAndApplySmallLock(slX, doorY - 1, CFG.sl_ignore_air, CFG.sl_public, doorX, doorY)
             safeSleep(200)
         end
 
         -- 2. Pastikan WL public
         if CFG.use_wl and sec.has_wl and CFG.wl_public then
-            validateAndEditWorldLock(doorX - 2, doorY, true, doorX, doorY)
+            validateAndEditWorldLock(wlX, doorY, true, doorX, doorY)
             safeSleep(200)
         end
 
@@ -1803,32 +1845,27 @@ local function setupWorldLocks(doorX, doorY, existingSec)
     end
 
     -- JIKA BELUM TERPASANG LENGKAP:
-    setStatus("Setup Lock", string.format("Persiapan slot kunci baru di sekitar White Door (%d, %d)", doorX, doorY))
+    setStatus("Setup Lock", string.format("Persiapan slot kunci (%s) di sekitar White Door (%d, %d)", dirName, doorX, doorY))
 
-    -- Bersihkan slot yang belum terisi sesuai formasi baru:
-    -- Penghalang di atas White Door: (doorX, doorY - 1)
+    -- Bersihkan slot yang belum terisi sesuai formasi adaptif (kiri/kanan):
     if CFG.use_blocker_door and not sec.has_blocker and doorY - 1 >= 0 then
         breakTileCompletely(doorX, doorY - 1, true, true, 1)
     end
-    -- Jammer di kiri White Door: (doorX - 1, doorY)
-    if not sec.has_jammer and doorX - 1 >= 0 then
-        breakTileCompletely(doorX - 1, doorY, true, true, 1)
+    if not sec.has_jammer and jamX >= 0 and jamX <= 99 then
+        breakTileCompletely(jamX, doorY, true, true, 1)
     end
-    -- Small Lock di kiri Penghalang / di atas Jammer: (doorX - 1, doorY - 1)
-    if not sec.has_sl and doorX - 1 >= 0 and doorY - 1 >= 0 then
-        breakTileCompletely(doorX - 1, doorY - 1, true, true, 1)
+    if not sec.has_sl and slX >= 0 and slX <= 99 and doorY - 1 >= 0 then
+        breakTileCompletely(slX, doorY - 1, true, true, 1)
     end
-    -- World Lock di 2-kiri White Door: (doorX - 2, doorY)
-    if not sec.has_wl and doorX - 2 >= 0 then
-        breakTileCompletely(doorX - 2, doorY, true, true, 1)
+    if not sec.has_wl and wlX >= 0 and wlX <= 99 then
+        breakTileCompletely(wlX, doorY, true, true, 1)
     end
-    -- Slot di atas WL: (doorX - 2, doorY - 1) dikosongkan
-    if doorX - 2 >= 0 and doorY - 1 >= 0 then
-        breakTileCompletely(doorX - 2, doorY - 1, true, true, 1)
+    if wlX >= 0 and wlX <= 99 and doorY - 1 >= 0 then
+        breakTileCompletely(wlX, doorY - 1, true, true, 1)
     end
 
     -- ==================== URUTAN SESUAI PERINTAH USER ====================
-    -- 1. Pasang Penghalang di atas White Door (doorX, doorY - 1) [di kanan SL]
+    -- 1. Pasang Penghalang di atas White Door (doorX, doorY - 1)
     if CFG.use_blocker_door and doorY - 1 >= 0 then
         if not sec.has_blocker then
             setStatus("Pasang Penghalang", string.format("Menaruh %s di atas White Door (%d, %d)", resolveItemName(CFG.blocker_door_itemid), doorX, doorY - 1))
@@ -1837,39 +1874,38 @@ local function setupWorldLocks(doorX, doorY, existingSec)
         end
     end
 
-    -- 2. Pasang Signal Jammer di (doorX - 1, doorY) + punch 1x
-    if CFG.use_jammer and doorX - 1 >= 0 then
+    -- 2. Pasang Signal Jammer di (jamX, doorY) + punch 1x
+    if CFG.use_jammer and jamX >= 0 and jamX <= 99 then
         if not sec.has_jammer then
-            setStatus("Pasang Jammer", string.format("Menaruh Jammer di (%d, %d)", doorX - 1, doorY))
-            placeAndValidateSecurityTile(doorX - 1, doorY, ITEM.JAMMER, "Signal Jammer", doorX, doorY)
+            setStatus("Pasang Jammer", string.format("Menaruh Jammer di (%d, %d)", jamX, doorY))
+            placeAndValidateSecurityTile(jamX, doorY, ITEM.JAMMER, "Signal Jammer", doorX, doorY)
             safeSleep(300)
         end
-        -- Pastikan jammer aktif (punch 1x)
-        sendRawAction(doorX - 1, doorY, ITEM.PUNCH)
+        sendRawAction(jamX, doorY, ITEM.PUNCH)
         safeSleep(350)
-        addLog(string.format("`2[Jammer OK] `wSignal Jammer aktif di (%d, %d)", doorX - 1, doorY))
+        addLog(string.format("`2[Jammer OK] `wSignal Jammer aktif di (%d, %d)", jamX, doorY))
     end
 
-    -- 3. Pasang Small Lock di (doorX - 1, doorY - 1) [di kiri Penghalang, di atas Jammer] + Set Private & Re-apply Lock (cover Jammer & Penghalang)
-    if CFG.use_sl and doorX - 1 >= 0 and doorY - 1 >= 0 then
+    -- 3. Pasang Small Lock di (slX, doorY - 1) + Set Private & Re-apply Lock
+    if CFG.use_sl and slX >= 0 and slX <= 99 and doorY - 1 >= 0 then
         if not sec.has_sl then
-            setStatus("Pasang Small Lock", string.format("Menaruh SL di (%d, %d)", doorX - 1, doorY - 1))
-            placeAndValidateSecurityTile(doorX - 1, doorY - 1, ITEM.SMALL_LOCK, "Small Lock", doorX, doorY)
+            setStatus("Pasang Small Lock", string.format("Menaruh SL di (%d, %d)", slX, doorY - 1))
+            placeAndValidateSecurityTile(slX, doorY - 1, ITEM.SMALL_LOCK, "Small Lock", doorX, doorY)
             safeSleep(200)
         end
         setStatus("Apply Small Lock", "Set Private + Ignore Empty Air + Re-apply")
-        validateAndApplySmallLock(doorX - 1, doorY - 1, CFG.sl_ignore_air, CFG.sl_public, doorX, doorY)
+        validateAndApplySmallLock(slX, doorY - 1, CFG.sl_ignore_air, CFG.sl_public, doorX, doorY)
         safeSleep(200)
     end
 
-    -- 4. Pasang World Lock di (doorX - 2, doorY) + Set Public
-    if CFG.use_wl and doorX - 2 >= 0 then
+    -- 4. Pasang World Lock di (wlX, doorY) + Set Public
+    if CFG.use_wl and wlX >= 0 and wlX <= 99 then
         if not sec.has_wl then
-            setStatus("Pasang WL", string.format("Menaruh WL di (%d, %d)", doorX - 2, doorY))
-            placeAndValidateSecurityTile(doorX - 2, doorY, ITEM.WORLD_LOCK, "World Lock", doorX, doorY)
+            setStatus("Pasang WL", string.format("Menaruh WL di (%d, %d)", wlX, doorY))
+            placeAndValidateSecurityTile(wlX, doorY, ITEM.WORLD_LOCK, "World Lock", doorX, doorY)
             safeSleep(200)
         end
-        validateAndEditWorldLock(doorX - 2, doorY, CFG.wl_public, doorX, doorY)
+        validateAndEditWorldLock(wlX, doorY, CFG.wl_public, doorX, doorY)
         safeSleep(200)
     end
 
